@@ -69,3 +69,59 @@ def test_run_writes_csv():
     rows = list(csv.DictReader(io.StringIO(buf.getvalue())))
     assert {r["model"] for r in rows} == {"pbit_rbm", "mlp"}
     assert all(float(r["bit_accuracy"]) > 0.9 for r in rows)
+
+
+def test_t_critical_values():
+    from pbitbench.stats import t_critical_95
+    assert t_critical_95(1) == pytest.approx(12.706)
+    assert t_critical_95(9) == pytest.approx(2.262)
+    assert t_critical_95(60) == pytest.approx(2.000, abs=0.002)
+    assert t_critical_95(10_000) == pytest.approx(1.960, abs=0.001)
+    with pytest.raises(ValueError):
+        t_critical_95(0)
+
+
+def test_mean_ci():
+    from pbitbench.stats import mean_ci
+    mean, half, n = mean_ci([1.0, 2.0, 3.0, 4.0, 5.0])
+    assert (mean, n) == (3.0, 5)
+    # sd = sqrt(2.5), t(4) = 2.776
+    assert half == pytest.approx(2.776 * np.sqrt(2.5 / 5), rel=1e-4)
+    mean, half, n = mean_ci([7.0])
+    assert mean == 7.0 and np.isnan(half)
+
+
+def test_summarize_groups_by_model_and_size():
+    from pbitbench.stats import summarize
+    rows = [
+        {"model": "mlp", "n": 16, "net_energy_per_inference_j": 1.0},
+        {"model": "pbit_rbm", "n": 16, "net_energy_per_inference_j": 4.0},
+        {"model": "mlp", "n": 16, "net_energy_per_inference_j": 3.0},
+        {"model": "pbit_rbm", "n": 16, "net_energy_per_inference_j": 4.0},
+    ]
+    out = summarize(rows, metrics=["net_energy_per_inference_j"])
+    assert [(r["model"], r["n"], r["runs"]) for r in out] == [("mlp", 16, 2), ("pbit_rbm", 16, 2)]
+    assert out[0]["net_energy_per_inference_j_mean"] == pytest.approx(2.0)
+    assert out[0]["net_energy_per_inference_j_ci95"] == pytest.approx(12.706 * 1.0)
+    assert out[1]["net_energy_per_inference_j_ci95"] == pytest.approx(0.0)
+
+
+def test_run_repeats_and_summary():
+    from pbitbench.bench import write_summary
+    buf = io.StringIO()
+    rows = run([16], duration_s=0.05, idle_s=0.05, batch=8, out=buf, repeats=3)
+    written = list(csv.DictReader(io.StringIO(buf.getvalue())))
+    assert len(rows) == len(written) == 6
+    assert sorted(int(r["repeat"]) for r in written if r["model"] == "mlp") == [0, 1, 2]
+
+    summary = io.StringIO()
+    write_summary(rows, summary)
+    summ = list(csv.DictReader(io.StringIO(summary.getvalue())))
+    assert {r["model"] for r in summ} == {"pbit_rbm", "mlp"}
+    assert all(r["runs"] == "3" for r in summ)
+    assert all(float(r["bit_accuracy_mean"]) > 0.9 for r in summ)
+
+
+def test_run_rejects_zero_repeats():
+    with pytest.raises(ValueError):
+        run([16], duration_s=0.01, idle_s=0.01, out=io.StringIO(), repeats=0)

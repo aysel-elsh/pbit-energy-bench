@@ -17,6 +17,7 @@ Thermodynamic and probabilistic computing companies (e.g. Extropic) claim that s
 | **Baseline** (`mlp.py`) | A small deterministic MLP denoiser (N → N → N), trained with SGD |
 | **Power** (`power.py`) | INA219 high-side current sensor on the Pi's 5 V supply, sampled on a background thread; idle baseline subtracted |
 | **Benchmark** (`bench.py`) | Sweeps N, runs each model for a fixed time, writes CSV: energy/inference, time/inference, accuracy, MACs |
+| **Stats** (`stats.py`) | Groups repeated runs by (model, N) and reports the mean with a 95% Student-t confidence interval |
 
 Both models are vectorised matrix code on the same CPU, so the comparison is about the algorithms, not Python loop overhead.
 
@@ -31,7 +32,13 @@ python -m pbitbench --sizes 32 64 128 256
 
 # Raspberry Pi with an INA219 at 0x40:
 python -m pbitbench --sensor ina219 --sizes 32 64 128 256 512 --duration 30 --out results.csv
+
+# Same, repeated 5 times per model and size, plus a mean +- 95% CI table:
+python -m pbitbench --sensor ina219 --sizes 64 256 --duration 30 --repeats 5 \
+    --out results.csv --summary summary.csv
 ```
+
+One run per size can't tell a real difference from run-to-run noise on a Pi (throttling, background services, supply ripple). With `--repeats`, the two models take turns so slow drift hits both equally, and `summary.csv` gives `<metric>_mean` and `<metric>_ci95` (half-width) for energy per inference, time per inference, accuracy and average power. If two models' intervals overlap, the run doesn't show a winner.
 
 ## Hardware
 
@@ -43,7 +50,7 @@ python -m pbitbench --sensor ina219 --sizes 32 64 128 256 512 --duration 30 --ou
 
 - [x] Shared task, p-bit RBM, MLP baseline, INA219 reader, CSV benchmark, tests
 - [ ] Collect real measurements on a Pi 4 and Pi 5
-- [ ] Repeat runs and add confidence intervals
+- [x] Repeat runs and add confidence intervals (`--repeats`, `--summary`)
 - [ ] Accuracy-matched comparison (sweep Gibbs sweeps and MLP width)
 - [ ] Harder tasks where sampling should matter more (multi-modal / generative)
 - [ ] Compare against Extropic's [`thrml`](https://github.com/extropic-ai/thrml) where it runs
